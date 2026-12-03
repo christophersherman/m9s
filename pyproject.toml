@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "m9s"
+version = "0.1.0"
+description = "k9s-inspired terminal email client built on himalaya v3 and Textual"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [{ name = "Christopher Sherman" }]
+keywords = ["email", "tui", "k9s", "himalaya", "imap", "textual", "vim", "terminal"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Communications :: Email",
+]
+dependencies = [
+    "textual>=0.80",
+    "beautifulsoup4>=4.12",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+m9s = "m9s.app:main"
+
+[project.urls]
+Homepage = "https://github.com/christophersherman/m9s"
+Repository = "https://github.com/christophersherman/m9s"
+Issues = "https://github.com/christophersherman/m9s/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/m9s"]
