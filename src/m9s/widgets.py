@@ -113,11 +113,13 @@ class K9sHeader(Horizontal):
         logo_widget = self.query_one("#hdr-logo", Static)
         if width >= 112:
             logo_widget.display = True
-            colored = []
-            for ln in ASCII_LOGO:
-                split = 10
-                colored.append(f"[b {skin.accent}]{ln[:split]}[/][b {skin.accent2}]{ln[split:]}[/]")
-            logo_widget.update("\n".join(colored))
+            logo_txt = Text()
+            for idx, ln in enumerate(ASCII_LOGO):
+                if idx > 0:
+                    logo_txt.append("\n")
+                logo_txt.append(ln[:10], style=f"bold {skin.accent}")
+                logo_txt.append(ln[10:], style=f"bold {skin.accent2}")
+            logo_widget.update(logo_txt)
         else:
             logo_widget.display = False
 
