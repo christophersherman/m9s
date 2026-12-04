@@ -2,11 +2,11 @@
 
 **A `k9s`-inspired terminal email client built on [`himalaya v3`](https://github.com/pimalaya/himalaya) and [Textual](https://textual.textualize.io/).**
 
-`m9s` reuses your existing `himalaya` accounts and authentication without touching credentials. It starts **read-only by default** — opening a message never marks it seen, and nothing is flagged, moved, or deleted unless you explicitly unlock write triage with `:rw` or `--rw`.
+`m9s` reuses your existing `himalaya` accounts and authentication without touching credentials. Opening a message never marks it seen automatically, triage actions (`M`, `*`, `e`, `v`, `X`, `U`) work immediately across list and reader views, and destructive deletes require explicit `y` confirmation.
 
 ![m9s demo — k9s inbox HUD, split Rich HTML preview, OTP code panel, Describe SPF/DKIM/DMARC inspector, threading, live filter, Vim Visual Line triage, Pulse telemetry dashboard, and skins](docs/demo.gif)
 
-*Recorded with synthetic demo data: inbox HUD → right-split Rich HTML preview (tables, CTA buttons, OTP code box) → full Reader & `d` Describe → `t` threading & `/` live filter → `V` Vim Visual Line triage with `:rw` → `:pulse` telemetry → `:skin dracula` & `tokyo-night`.*
+*Recorded with synthetic demo data: inbox HUD → right-split Rich HTML preview (tables, CTA buttons, OTP code box) → full Reader & `d` Describe → `t` threading & `/` live filter → `V` Vim Visual Line triage → `:pulse` telemetry → `:skin dracula` & `tokyo-night`.*
 
 ## Features
 
@@ -43,11 +43,10 @@ uv tool install .
 ## Quick Start
 
 ```bash
-m9s                          # Start read-only across all configured himalaya accounts
+m9s                          # Start across all configured himalaya accounts
 m9s -p right -t              # Start with right-hand split preview and conversation threading
 m9s -a work -m Sent          # Start on a specific account and mailbox
 m9s --skin dracula           # Choose a skin
-m9s --rw                     # Start with write triage unlocked
 ```
 
 ## Keybindings
@@ -61,7 +60,7 @@ m9s --rw                     # Start with write triage unlocked
 | **Layout** | `p`/`P`, `Ctrl-j`/`Ctrl-k`, `Tab`, `t`, `s`/`D`/`F`/`Z`/`A` | Split preview, scroll preview, swap focus, threads, column sort |
 | **Inspect** | `Enter`/`l`, `d`, `y`, `a`, `o`, `c`, `~`, `?` | Read, Describe, Raw RFC 5322, Attachments, Links, Copy, Pulse, Help |
 | **Reader** | `[`/`]` (`J`/`K`), `T`, `W`, `Q`, `H`, `f`, `/`, `n`/`N` | Prev/next msg, cycle rich/clean/raw, width, collapse quotes, headers, copy link `#`, find |
-| **Triage (`:rw`)** | `:rw` / `:ro`, `M`, `*`, `e`, `v`, `X`/`Del`, `U` | Unlock/lock RW, toggle read, star, archive, move, delete (`y` confirm), undo |
+| **Triage** | `M`, `*`, `e`, `v`, `X`/`Del`, `U` | Toggle read, star, archive, move, delete (`y` confirm), undo |
 | **Quit** | `:q`, `Ctrl-c` | Quit `m9s` (`q` exits sub-screens without exiting the app) |
 
 ## Configuration
@@ -77,7 +76,6 @@ Created automatically when you change skins or layout preferences. Optional fiel
   "preview_mode": "off",
   "page_size": 60,
   "refresh_seconds": 90,
-  "rw_idle_relock_minutes": 15,
   "account_order": ["personal", "work"],
   "account_colors": {
     "personal": "#5fafff",

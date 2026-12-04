@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from m9s.app import M9sApp
-from m9s.backend import FolderCacheEntry, HimalayaBackend, ReadOnlyError
+from m9s.backend import FolderCacheEntry, HimalayaBackend
 from m9s.cache import DiskCache
 from m9s.models import (
     AccountInfo,
@@ -47,7 +47,7 @@ def _make_mock_backend() -> HimalayaBackend:
 
     class MockBackend(HimalayaBackend):
         def __init__(self) -> None:
-            super().__init__(read_only=True, page_size=60, disk_cache=DiskCache(db_path=None, enabled=False))
+            super().__init__(page_size=60, disk_cache=DiskCache(db_path=None, enabled=False))
             self.calls: list[tuple[str, Any]] = []
             self._mock_accounts = [
                 AccountInfo("personal", default=True, backends=["imap"], color="#5fafff"),
@@ -209,12 +209,10 @@ def _make_mock_backend() -> HimalayaBackend:
             return self._mock_raw
 
         def set_flag(self, account: str, mailbox: str, msg_ids: list[str], flag: str, enable: bool) -> dict[str, Any]:
-            self._require_writable()
             self.calls.append(("set_flag", (account, mailbox, msg_ids, flag, enable)))
             return {"ok": True}
 
         def move_messages(self, account: str, from_mailbox: str, to_mailbox: str, msg_ids: list[str]) -> dict[str, Any]:
-            self._require_writable()
             self.calls.append(("move", (account, from_mailbox, to_mailbox, msg_ids)))
             src = self._mock_envs.setdefault((account, from_mailbox), [])
             dst = self._mock_envs.setdefault((account, to_mailbox), [])
@@ -226,7 +224,6 @@ def _make_mock_backend() -> HimalayaBackend:
             return {"ok": True}
 
         def delete_messages(self, account: str, mailbox: str, msg_ids: list[str]) -> dict[str, Any]:
-            self._require_writable()
             self.calls.append(("delete", (account, mailbox, msg_ids)))
             src = self._mock_envs.setdefault((account, mailbox), [])
             dst = self._mock_envs.setdefault((account, "Trash"), [])
@@ -363,15 +360,6 @@ def test_disk_cache_and_query() -> None:
     assert sugg[0][0] == "invoices"
 
 
-def test_readonly_backend_guard() -> None:
-    backend = _make_mock_backend()
-    try:
-        backend.set_flag("personal", "Inbox", ["101"], "seen", True)
-        raise AssertionError("Expected ReadOnlyError")
-    except ReadOnlyError:
-        pass
-
-
 def test_pilot_integration() -> None:
     asyncio.run(_run_pilot_integration())
 
@@ -380,7 +368,7 @@ async def _run_pilot_integration() -> None:
     backend = _make_mock_backend()
     cfg = UserConfig(skin="k9s", threaded=False, preview_mode="off", persist=False)
     views = {"invoices": SavedView(name="invoices", context="billing", mailbox="Inbox", filter="from:vendor")}
-    app = M9sApp(backend=backend, config=cfg, read_only=True, auto_refresh=False, saved_views=views)
+    app = M9sApp(backend=backend, config=cfg, auto_refresh=False, saved_views=views)
 
     async with app.run_test(size=(132, 38)) as pilot:
         await pilot.pause(0.25)
@@ -468,15 +456,11 @@ async def _run_pilot_integration() -> None:
         await pilot.pause(0.05)
         assert app.is_running
 
-        # Visual Line mode + chaining M -> X (y only) -> U undo
+        # Visual Line mode + direct chaining M -> X (y only) -> U undo
         await pilot.press("g", "V", "2", "j")
         await pilot.pause(0.05)
         assert app._visual_range() == (0, 2)
         assert len(app._target_envelopes()) == 3
-
-        app.execute_command("rw")
-        await pilot.pause(0.05)
-        assert app._visual_range() == (0, 2)
 
         await pilot.press("M")
         await pilot.pause(0.15)
@@ -509,6 +493,3 @@ async def _run_pilot_integration() -> None:
         await pilot.pause(0.15)
         after_dels = len([c for c in backend.calls if c[0] == "delete"])
         assert after_dels == before_dels + 1
-
-        app.execute_command("ro")
-        assert app.backend.read_only is True

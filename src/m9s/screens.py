@@ -18,7 +18,7 @@ from textual.containers import Vertical, VerticalScroll
 from textual.screen import ModalScreen, Screen
 from textual.widgets import DataTable, Input, Static
 
-from .backend import HimalayaBackend, ReadOnlyError
+from .backend import HimalayaBackend
 from .models import (
     AccountInfo,
     Envelope,
@@ -278,7 +278,7 @@ class LinksModal(ModalScreen[None]):
 
 
 class AttachmentsModal(ModalScreen[None]):
-    """Inspect and download message attachments to local disk (read-only on IMAP)."""
+    """Inspect and download message attachments to local disk."""
 
     BINDINGS = [
         Binding("escape,q", "dismiss_none", "close", show=False),
@@ -439,8 +439,7 @@ class HelpScreen(ModalScreen[None]):
   [{k}]\\[/]  or  J/K[/]  In Reader: previous / next message without leaving Reader
   [{k}]/  n / N[/]        In Reader & Raw: search inside message & jump to matches
 
-[b {k}]TRIAGE ACTIONS (READ-ONLY BY DEFAULT — UNLOCK WITH :rw)[/]
-  [{k}]:rw / :ro[/]       Unlock write triage (warning border + idle auto-relock) / lock read-only
+[b {k}]TRIAGE ACTIONS[/]
   [{k}]M / *[/]           Toggle Read/Unread or Star on selection or open Reader message (keeps selection!)
   [{k}]e / v[/]           Archive (by role) or Move to mailbox (works in List AND inside Reader!)
   [{k}]X / Del[/]         Delete (moves to Trash; requires explicit y confirm; works inside Reader!)
@@ -449,7 +448,7 @@ class HelpScreen(ModalScreen[None]):
 [b {k}]POPULAR :COMMANDS[/]
   :inbox (:in)  :sent (:st)  :drafts (:dr)  :archive (:ar)  :junk  :trash  :spam  :mb  :ac
   :pulse (:pu)  :search <query>  :threads  :flat  :preview [off|bottom|right]  :undo
-  :skin <k9s|dracula|catppuccin|nord|tokyo-night|gruvbox>  :rw  :ro  :more  :q
+  :skin <k9s|dracula|catppuccin|nord|tokyo-night|gruvbox>  :more  :q
 """
         with Vertical(classes="modal-box modal-help", id="help-box"):
             yield Static(f"[b {k}]m9s Help[/]  [dim]<j/k> scroll  <esc/q/?> close[/]", id="modal-title")
@@ -758,7 +757,7 @@ class RawSourceScreen(Screen):
 # ---------------------------------------------------------------------------
 
 class ReaderScreen(Screen):
-    """Full-screen mail reader with Rich rendering, next/prev, link # copy, and complete RW triage."""
+    """Full-screen mail reader with Rich rendering, next/prev, link # copy, and complete triage."""
 
     BINDINGS = [
         Binding("escape", "cancel_or_back", "back", show=False),
@@ -875,12 +874,12 @@ class ReaderScreen(Screen):
         if self.msg and self.msg.cc_addrs:
             cc_line = f"   [dim]Cc:[/] {safe_markup(', '.join(a.email for a in self.msg.cc_addrs))}"
 
-        ro_hint = "" if self.backend.read_only else f"  [{k}]<M/*/e/v/X>[/] triage"
         self.query_one("#rhead", Static).update(
             f"[b {k}]m[/][b {self.skin.accent2}]9s[/]  "
             f"[{k}]<h/esc>[/] back  [{k}]<\\[/]>[/] prev/next ({pos})  [{k}]<T>[/] view  [{k}]<W>[/] width  "
             f"[{k}]<Q>[/] quotes  [{k}]<H>[/] hdrs  [{k}]<d>[/] desc  [{k}]<y>[/] raw  "
-            f"[{k}]<a>[/] att  [{k}]<o/f>[/] links  [{k}]<c>[/] copy  [{k}]</>[/] find{ro_hint}\n"
+            f"[{k}]<a>[/] att  [{k}]<o/f>[/] links  [{k}]<c>[/] copy  [{k}]</>[/] find  "
+            f"[{k}]<M/*/e/v/X>[/] triage\n"
             f"[b]{safe_markup(e.subject or '(no subject)')}[/]{flag_str}\n"
             f"[dim]From:[/] {safe_markup(e.primary_from.full or '(unknown)')}   "
             f"[dim]To:[/] {safe_markup(', '.join(a.email for a in e.to_addrs) or '-')}{cc_line}\n"
@@ -909,7 +908,6 @@ class ReaderScreen(Screen):
             right.append(f"[dim]{len(self._last_doc.links)} links (<f>/<o>)[/]")
         if self.msg and self.msg.attachments:
             right.append(f"[{self.skin.accent}]{len(self.msg.attachments)} attach (<a>)[/]")
-        right.append("[dim]RO[/]" if self.backend.read_only else f"[{self.skin.warning}]RW[/]")
         self.query_one("#sub-crumbs", CrumbBar).update_crumbs(
             [e.account, e.mailbox, f"#{e.id}"],
             "  ·  ".join(right),
@@ -1198,23 +1196,13 @@ class ReaderScreen(Screen):
         _scroll_to_line(self.query_one("#rbody", VerticalScroll), self._matches[self._match_idx])
         self._update_crumbs()
 
-    # --- Complete Reader RW Triage ---
-
-    def _guard_rw(self) -> bool:
-        if self.backend.read_only:
-            self.app.notify("Read-only mode [RO] — close Reader and run :rw to unlock triage", severity="warning", timeout=4, markup=False)
-            return False
-        return True
+    # --- Complete Reader Triage ---
 
     def action_toggle_seen(self) -> None:
-        if not self._guard_rw():
-            return
         env = self.env
         self._toggle_flag(env, "seen", enable=env.is_unread)
 
     def action_toggle_flag(self) -> None:
-        if not self._guard_rw():
-            return
         env = self.env
         self._toggle_flag(env, "flagged", enable=not env.is_flagged)
 
@@ -1225,7 +1213,7 @@ class ReaderScreen(Screen):
             env.set_flag_local(flag, enable)
             verb = "Marked" if enable else "Unmarked"
             self.app.call_from_thread(self._after_flag, f"{verb} {flag} on #{env.id}", None)
-        except (ReadOnlyError, Exception) as exc:
+        except Exception as exc:
             self.app.call_from_thread(self._after_flag, None, str(exc))
 
     def _after_flag(self, ok_msg: str | None, err_msg: str | None) -> None:
@@ -1255,8 +1243,6 @@ class ReaderScreen(Screen):
         self._load_current()
 
     def action_archive_msg(self) -> None:
-        if not self._guard_rw():
-            return
         env = self.env
         dest = self.backend.resolve_mailbox_for_role(env.account, "archive")
         if dest.lower() == env.mailbox.lower():
@@ -1276,8 +1262,6 @@ class ReaderScreen(Screen):
         )
 
     def action_move_msg(self) -> None:
-        if not self._guard_rw():
-            return
         env = self.env
         mbs = self.backend.list_mailboxes(env.account)
 
@@ -1311,8 +1295,6 @@ class ReaderScreen(Screen):
             self.app.call_from_thread(self._after_remove, env, dest, "move", str(exc))
 
     def action_delete_msg(self) -> None:
-        if not self._guard_rw():
-            return
         env = self.env
         in_trash = self.backend.mailbox_has_role(env.account, env.mailbox, "trash")
         note = "PERMANENTLY delete (already in Trash)!" if in_trash else "Move to Trash via himalaya."

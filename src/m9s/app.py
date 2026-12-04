@@ -1,9 +1,8 @@
-"""Main k9s-inspired m9s application with SQLite cache, Visual mode, pivots, undo, and strict safety."""
+"""Main k9s-inspired m9s application with SQLite cache, Visual mode, pivots, undo, and fast triage."""
 from __future__ import annotations
 
 import argparse
 import atexit
-import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -18,7 +17,7 @@ from textual.screen import ModalScreen
 from textual.timer import Timer
 from textual.widgets import DataTable
 
-from .backend import FolderCacheEntry, HimalayaBackend, ReadOnlyError
+from .backend import FolderCacheEntry, HimalayaBackend
 from .models import (
     DEFAULT_MAILBOXES,
     AccountInfo,
@@ -102,7 +101,7 @@ class M9sCommandProvider(Provider):
         entries: list[tuple[str, str, Any]] = [
             ("Toggle Visual Line Mode", "Select contiguous rows with vim motions (V)", app.action_toggle_visual),
             ("Mark All Visible Rows", "Toggle marks on all visible rows (Ctrl+A)", app.action_mark_all_visible),
-            ("Undo Last Move/Delete", "Reverse last RW move or trash (U)", app.action_undo_last),
+            ("Undo Last Move/Delete", "Reverse last move or trash (U)", app.action_undo_last),
             ("Toggle Last View (-)", "Jump back to previous context and mailbox", app.action_toggle_last_view),
             ("Pulse: Mail Telemetry Dashboard", "Account health, 14-day sparkline, top senders (:pulse)", app.action_pulse),
             ("Accounts: Resource View", "Switch context & inspect RTT (:accounts)", app.action_accounts),
@@ -116,8 +115,6 @@ class M9sCommandProvider(Provider):
             ("Server-Side IMAP Search", "Search entire mailbox on server (S)", app.action_open_search),
             ("Load Next Page", "Fetch next page of envelopes from IMAP (n)", app.action_load_more),
             ("Refresh Mailboxes", "Re-fetch active mailbox from IMAP (r)", app.action_refresh),
-            ("Unlock Write Mode (:rw)", "Enable flag, archive, move, delete, undo", lambda: app.set_read_only(False)),
-            ("Lock Read-Only Mode (:ro)", "Disable all IMAP mutations", lambda: app.set_read_only(True)),
             ("Help: Keybindings & Commands", "Open full cheat sheet (?)", app.action_help),
             ("Quit m9s (:q)", "Exit m9s cleanly", app.exit),
         ]
@@ -248,10 +245,6 @@ class M9sApp(App):
     #table-frame:focus-within {
         border: round $primary;
         border-title-color: $primary;
-    }
-    #table-frame.rw-armed, #table-frame.rw-armed:focus-within {
-        border: round $warning;
-        border-title-color: $warning;
     }
     #thread-top {
         height: 12;
@@ -467,7 +460,6 @@ class M9sApp(App):
         config: UserConfig | None = None,
         initial_ctx: str = "all",
         initial_mailbox: str = "Inbox",
-        read_only: bool = True,
         skin_override: str | None = None,
         threaded_override: bool | None = None,
         preview_override: str | None = None,
@@ -487,8 +479,7 @@ class M9sApp(App):
             self.cfg.page_size = page_size_override
 
         self.skin: Skin = get_skin(self.cfg.skin)
-        self.backend = backend or HimalayaBackend(read_only=read_only, page_size=self.cfg.page_size, account_order=self.cfg.account_order, account_colors=self.cfg.account_colors)
-        self.backend.read_only = read_only
+        self.backend = backend or HimalayaBackend(page_size=self.cfg.page_size, account_order=self.cfg.account_order, account_colors=self.cfg.account_colors)
         self.enable_bg_refresh = auto_refresh
         self.saved_views: dict[str, SavedView] = saved_views if saved_views is not None else load_saved_views()
 
@@ -519,7 +510,6 @@ class M9sApp(App):
         self._new_keys: set[tuple[str, str, str]] = set()
         self._undo_stack: list[tuple[str, str, str, list[Envelope]]] = []
         self._pivot_pending: bool = False
-        self._rw_last_activity: float = time.monotonic()
 
         self.status: str = "starting…"
         self._fetch_gen: int = 0
@@ -549,13 +539,10 @@ class M9sApp(App):
 
     def on_mount(self) -> None:
         self._setup_table_columns(force=True)
-        self._update_rw_border()
         self.query_one("#tbl", VimTable).focus()
         self._bootstrap()
         if self.enable_bg_refresh and self.cfg.refresh_seconds > 0:
             self.set_interval(self.cfg.refresh_seconds, self._periodic_refresh)
-        if self.cfg.rw_idle_relock_minutes > 0:
-            self.set_interval(30, self._check_rw_idle_relock)
         atexit.register(self.backend.close)
 
     def on_unmount(self) -> None:
@@ -565,9 +552,7 @@ class M9sApp(App):
         self._redraw_chrome()
 
     def on_key(self, event: events.Key) -> None:
-        """Handle second key of `=` pivot chord and track RW activity timestamp."""
-        if not self.backend.read_only:
-            self._rw_last_activity = time.monotonic()
+        """Handle second key of `=` pivot chord."""
         if not self._pivot_pending:
             return
         if len(self.screen_stack) > 1 or self.query_one("#cmdbar", CommandBar).has_class("open"):
@@ -670,13 +655,6 @@ class M9sApp(App):
         if self.server_search or isinstance(self.screen, ModalScreen):
             return
         self.action_refresh()
-
-    def _check_rw_idle_relock(self) -> None:
-        if self.backend.read_only or self.cfg.rw_idle_relock_minutes <= 0:
-            return
-        idle_s = time.monotonic() - self._rw_last_activity
-        if idle_s >= self.cfg.rw_idle_relock_minutes * 60:
-            self.set_read_only(True, reason="idle timeout")
 
     def action_refresh(self) -> None:
         accts = self._active_account_names()
@@ -919,9 +897,6 @@ class M9sApp(App):
             return (1 if g.is_unread else 0, e.timestamp)
         return (e.timestamp, e.id)
 
-    def _update_rw_border(self) -> None:
-        self.query_one("#table-frame", Vertical).set_class(not self.backend.read_only, "rw-armed")
-
     def _redraw_chrome(self) -> None:
         ctx_label = "all inboxes" if self.ctx == "all" else account_label(self.ctx)
         badges: list[str] = []
@@ -953,7 +928,6 @@ class M9sApp(App):
             skin=self.skin,
             ctx_label=ctx_label,
             mailbox=self.mailbox,
-            read_only=self.backend.read_only,
             threaded=self.threaded,
             preview_mode=self.preview_mode,
             shown=len(self.shown_items),
@@ -980,9 +954,8 @@ class M9sApp(App):
         search_part = f" <S:{safe_markup(self.server_search)}>" if self.server_search else ""
         th_part = " (threads)" if self.threaded else ""
         vis_part = f" · -- VISUAL ({vis_cnt}) --" if vis_cnt else ""
-        rw_part = " · RW ARMED" if not self.backend.read_only else ""
         frame = self.query_one("#table-frame", Vertical)
-        frame.border_title = f" {safe_markup(title_kind)}({safe_markup(self.ctx)})[{count_part}]{th_part}{filt_part}{search_part}{vis_part}{rw_part} "
+        frame.border_title = f" {safe_markup(title_kind)}({safe_markup(self.ctx)})[{count_part}]{th_part}{filt_part}{search_part}{vis_part} "
 
         crumbs = [self.ctx, self.mailbox]
         if self.threaded:
@@ -1609,24 +1582,6 @@ class M9sApp(App):
         self.redraw()
         self.notify(f"Skin switched to {name}", title="m9s", timeout=2, markup=False)
 
-    def set_read_only(self, read_only: bool, reason: str = "") -> None:
-        self.backend.read_only = read_only
-        if not read_only:
-            self._rw_last_activity = time.monotonic()
-        self._update_rw_border()
-        self._redraw_chrome()
-        if read_only:
-            why = f" ({reason})" if reason else ""
-            self.notify(f"Read-only mode locked [RO]{why} — no IMAP changes possible", title="m9s", timeout=3, markup=False)
-        else:
-            self.notify(
-                "Write triage unlocked [RW] — M read, * star, e archive, v move, X delete, U undo",
-                severity="warning",
-                title="m9s",
-                timeout=4,
-                markup=False,
-            )
-
     def set_preview_mode(self, mode: str) -> None:
         if mode not in ("off", "bottom", "right"):
             return
@@ -1903,10 +1858,6 @@ class M9sApp(App):
                 names = list(SKINS.keys())
                 nxt = names[(names.index(self.skin.name) + 1) % len(names)]
                 self.apply_skin(nxt)
-        elif target == "rw":
-            self.set_read_only(False)
-        elif target == "ro":
-            self.set_read_only(True)
         elif target == "undo":
             self.action_undo_last()
         elif target == "sort":
@@ -2022,22 +1973,8 @@ class M9sApp(App):
         self.push_screen(HelpScreen(self.skin))
 
     # ------------------------------------------------------------------
-    # Triage Mutations + 10-Step Undo (Gated by :rw / --rw)
+    # Triage Mutations + 10-Step Undo
     # ------------------------------------------------------------------
-
-    def _guard_writable(self) -> bool:
-        if self.backend.read_only:
-            sel = len(self._target_envelopes())
-            keep_msg = f" ({sel} selected — preserved)" if (self.visual_anchor is not None or self.marked_keys) else ""
-            self.notify(
-                f"Read-only mode [RO] — run :rw to unlock flag/archive/move/delete{keep_msg}",
-                severity="warning",
-                timeout=4,
-                markup=False,
-            )
-            return False
-        self._rw_last_activity = time.monotonic()
-        return True
 
     def _record_undo(self, account: str, orig_mb: str, dest_mb: str, envs: list[Envelope]) -> None:
         if not dest_mb or not envs:
@@ -2065,8 +2002,6 @@ class M9sApp(App):
         return "\n".join(lines)
 
     def action_triage_toggle_seen(self) -> None:
-        if not self._guard_writable():
-            return
         targets = self._target_envelopes()
         if not targets:
             return
@@ -2074,8 +2009,6 @@ class M9sApp(App):
         self._run_flag_batch(targets, "seen", enable)
 
     def action_triage_toggle_flag(self) -> None:
-        if not self._guard_writable():
-            return
         targets = self._target_envelopes()
         if not targets:
             return
@@ -2095,7 +2028,7 @@ class M9sApp(App):
                 for e in envs:
                     e.set_flag_local(flag, enable)
                 succeeded += len(envs)
-            except (ReadOnlyError, Exception) as exc:
+            except Exception as exc:
                 errs.append(f"{acct}: {exc}")
 
         def done() -> None:
@@ -2110,8 +2043,6 @@ class M9sApp(App):
         self.app.call_from_thread(done)
 
     def action_triage_archive(self) -> None:
-        if not self._guard_writable():
-            return
         targets = self._target_envelopes()
         if not targets:
             return
@@ -2131,8 +2062,6 @@ class M9sApp(App):
         )
 
     def action_triage_move(self) -> None:
-        if not self._guard_writable():
-            return
         targets = self._target_envelopes()
         if not targets:
             return
@@ -2213,8 +2142,6 @@ class M9sApp(App):
         self.app.call_from_thread(done)
 
     def action_triage_delete(self) -> None:
-        if not self._guard_writable():
-            return
         targets = self._target_envelopes()
         if not targets:
             return
@@ -2278,8 +2205,6 @@ class M9sApp(App):
         self.app.call_from_thread(done)
 
     def action_undo_last(self) -> None:
-        if not self._guard_writable():
-            return
         if not self._undo_stack:
             self.notify("Nothing to undo", timeout=2, markup=False)
             return
@@ -2328,11 +2253,10 @@ class M9sApp(App):
 def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="m9s",
-        description="m9s — k9s-inspired mail TUI built on himalaya v3 (read-only by default).",
+        description="m9s — k9s-inspired mail TUI built on himalaya v3.",
     )
     p.add_argument("-a", "--account", default="all", help="Initial account context (default: all)")
     p.add_argument("-m", "--mailbox", default="Inbox", help="Initial mailbox (default: Inbox)")
-    p.add_argument("--rw", action="store_true", help="Start with write triage unlocked (flag/archive/move/delete)")
     p.add_argument("--skin", "--theme", dest="skin", choices=sorted(SKINS.keys()), help="Color skin")
     p.add_argument("-t", "--threads", action="store_true", default=None, help="Start in threaded conversation view")
     p.add_argument("--flat", action="store_true", help="Start in flat envelope list view")
@@ -2352,7 +2276,6 @@ def main(argv: list[str] | None = None) -> None:
     app = M9sApp(
         initial_ctx=args.account,
         initial_mailbox=args.mailbox,
-        read_only=not args.rw,
         skin_override=args.skin,
         threaded_override=threaded,
         preview_override=args.preview,

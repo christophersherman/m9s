@@ -259,7 +259,6 @@ class UserConfig:
     collapse_quotes: bool = False
     page_size: int = 60
     refresh_seconds: int = 90
-    rw_idle_relock_minutes: int = 15
     download_dir: str = str(Path.home() / "Downloads" / "m9s")
     account_order: list[str] = field(default_factory=list)
     account_colors: dict[str, str] = field(default_factory=dict)
@@ -293,7 +292,6 @@ class UserConfig:
                 collapse_quotes=_as_bool(data.get("collapse_quotes"), False),
                 page_size=_as_int(data.get("page_size"), 60, low=10, high=500),
                 refresh_seconds=_as_int(data.get("refresh_seconds"), 90, low=0, high=3600),
-                rw_idle_relock_minutes=_as_int(data.get("rw_idle_relock_minutes"), 15, low=0, high=1440),
                 download_dir=str(data.get("download_dir") or str(Path.home() / "Downloads" / "m9s")),
                 account_order=order_list,
                 account_colors=colors_map,

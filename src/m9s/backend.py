@@ -1,4 +1,4 @@
-"""Persistent himalaya v3 backend with REPL session pooling, SQLite disk cache, byte caps, and RO safety."""
+"""Persistent himalaya v3 backend with REPL session pooling, SQLite disk cache, and byte caps."""
 from __future__ import annotations
 
 import base64
@@ -28,17 +28,13 @@ class BackendError(RuntimeError):
     """Raised when a himalaya operation fails."""
 
 
-class ReadOnlyError(BackendError):
-    """Raised when a write operation is attempted while read-only mode is active."""
-
-
 def _sanitize_repl_arg(arg: str) -> str:
     """Prevent newline injection into REPL stdin."""
     return arg.replace("\r", " ").replace("\n", " ")
 
 
 class _ReplSession:
-    """Persistent `himalaya repl -a <account>` connection with safe read-only retries and non-blocking close."""
+    """Persistent `himalaya repl -a <account>` connection with retries on read ops and non-blocking close."""
 
     def __init__(self, account: str, timeout: float = 45.0):
         self.account = account
@@ -252,18 +248,16 @@ class _LRUCache:
 
 
 class HimalayaBackend:
-    """High-level interface to himalaya v3 with pooling, SQLite cache, byte caps, and RO enforcement."""
+    """High-level interface to himalaya v3 with pooling, SQLite cache, and byte caps."""
 
     def __init__(
         self,
-        read_only: bool = True,
         page_size: int = 60,
         timeout: float = 45.0,
         disk_cache: DiskCache | None = None,
         account_order: list[str] | None = None,
         account_colors: dict[str, str] | None = None,
     ):
-        self.read_only = read_only
         self.page_size = page_size
         self.timeout = timeout
         self.disk = disk_cache if disk_cache is not None else DiskCache()
@@ -582,7 +576,7 @@ class HimalayaBackend:
         envelopes.sort(key=lambda e: e.timestamp, reverse=True)
         return envelopes, errors
 
-    # --- Message reading (strictly read-only; never passes --seen) ---
+    # --- Message reading (never passes --seen so opening leaves unread status intact) ---
 
     def get_cached_message(self, account: str, mailbox: str, msg_id: str) -> MessageDetail | None:
         key = (account, mailbox, str(msg_id))
@@ -636,7 +630,7 @@ class HimalayaBackend:
         part_ids: list[str] | None = None,
         include_inline: bool = False,
     ) -> dict[str, Any]:
-        """Download message attachments to local disk (read-only on server)."""
+        """Download message attachments to local disk."""
         dest_dir.mkdir(parents=True, exist_ok=True)
         args = ["attachment", "download", "-m", mailbox, "-d", str(dest_dir)]
         if include_inline and not part_ids:
@@ -644,11 +638,7 @@ class HimalayaBackend:
         pos = [str(msg_id)] + ([str(pid) for pid in part_ids] if part_ids else [])
         return self._session(account).run(args, positional=pos, retryable=True)
 
-    # --- Write / Triage operations (gated strictly by read_only=False; NEVER retried!) ---
-
-    def _require_writable(self) -> None:
-        if self.read_only:
-            raise ReadOnlyError("Read-only mode active. Run :rw to enable flag/archive/move/delete actions.")
+    # --- Write / Triage operations (NEVER retried on disconnect to prevent duplicate execution) ---
 
     def set_flag(
         self,
@@ -658,7 +648,6 @@ class HimalayaBackend:
         flag: str,
         enable: bool,
     ) -> dict[str, Any]:
-        self._require_writable()
         if not msg_ids:
             return {}
         sub = "add" if enable else "remove"
@@ -690,7 +679,6 @@ class HimalayaBackend:
         to_mailbox: str,
         msg_ids: list[str],
     ) -> dict[str, Any]:
-        self._require_writable()
         if not msg_ids:
             return {}
         res = self._session(account).run(
@@ -718,7 +706,6 @@ class HimalayaBackend:
         mailbox: str,
         msg_ids: list[str],
     ) -> dict[str, Any]:
-        self._require_writable()
         if not msg_ids:
             return {}
         res = self._session(account).run(

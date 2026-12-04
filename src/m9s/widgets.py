@@ -40,7 +40,6 @@ class K9sHeader(Horizontal):
         skin: Skin,
         ctx_label: str,
         mailbox: str,
-        read_only: bool,
         threaded: bool,
         preview_mode: str,
         shown: int,
@@ -56,11 +55,6 @@ class K9sHeader(Horizontal):
         accounts: list[AccountInfo],
         width: int = 120,
     ) -> None:
-        mode_badge = (
-            f"[b {skin.success}]RO[/]"
-            if read_only
-            else f"[b {skin.crumb_fg} on {skin.warning}] RW [/]"
-        )
         view_badge = f"[{skin.accent2}]threads[/]" if threaded else "[dim]flat[/]"
         pv_badge = f" [{skin.accent}]pv:{preview_mode}[/]" if preview_mode != "off" else ""
         total_str = f"{shown}/{loaded}" + (f" (srv:{total})" if total is not None and total > loaded else "")
@@ -73,7 +67,7 @@ class K9sHeader(Horizontal):
         search_str = f"  [b {skin.search}]IMAP:{safe_markup(server_search[:22])}[/]" if server_search else ""
 
         info_lines = [
-            f"[dim]Context:[/] [b]{safe_markup(ctx_label)}[/]  {mode_badge}",
+            f"[dim]Context:[/] [b]{safe_markup(ctx_label)}[/]",
             f"[dim]Mailbox:[/] [b {skin.accent2}]{safe_markup(mailbox)}[/]  {view_badge}{pv_badge}{search_str}",
             f"[dim]Shown:[/]   [b]{total_str}[/]  [dim]Unread:[/] [b {skin.unread}]{unread}[/]{new_str}{mark_str}",
             f"[dim]Sort:[/]    [{skin.accent}]{sort_label}[/]  [dim]Sync:[/] [dim]{safe_markup(status[:46])}[/]",
@@ -95,13 +89,13 @@ class K9sHeader(Horizontal):
             [(k, "m", "mailboxes"), (k, "t", "threads"), (k, "d", "describe"), (k, "y", "raw")],
             [(k, "u", "unread"), (k, "=", "pivot"), (k, "-", "last view"), (k, "~", "pulse")],
             [
-                (k, "V", "visual") if read_only else (k, "V/M", "vis/read"),
-                (k, "c", "copy") if read_only else (k, "*/v/X", "act/U"),
+                (k, "V/M", "vis/read"),
+                (k, "*/v/X", "act/U"),
                 (k, "n", "more"),
                 (k, "?", "help"),
             ],
         ]
-        widths = (14, 12, 16, 11)
+        widths = (15, 14, 16, 11)
         rendered_keys = [f"[{k}]<0>[/] all  {acct_slots}"]
         cols = 4 if width >= 120 else (3 if width >= 92 else 2)
         for row in col_specs:
@@ -192,7 +186,7 @@ class CommandBar(Vertical):
         if mode == ":":
             self.add_class("mode-cmd")
             prefix.update(" : ")
-            inp.placeholder = "command: inbox, sent, pulse, search <q>, threads, skin dracula, rw, ro, undo, q  (Tab)"
+            inp.placeholder = "command: inbox, sent, pulse, search <q>, threads, skin dracula, undo, q  (Tab)"
         elif mode == "/":
             self.add_class("mode-filter")
             prefix.update(" / ")
