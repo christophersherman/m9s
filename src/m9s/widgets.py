@@ -101,9 +101,9 @@ class K9sHeader(Horizontal):
                 (k, "?", "help"),
             ],
         ]
-        widths = (15, 13, 17, 12)
+        widths = (14, 12, 16, 11)
         rendered_keys = [f"[{k}]<0>[/] all  {acct_slots}"]
-        cols = 4 if width >= 115 else (3 if width >= 90 else 2)
+        cols = 4 if width >= 120 else (3 if width >= 92 else 2)
         for row in col_specs:
             rendered_keys.append(
                 "".join(cell(c, ky, lb, widths[i]) for i, (c, ky, lb) in enumerate(row[:cols])).rstrip()
@@ -111,7 +111,7 @@ class K9sHeader(Horizontal):
         self.query_one("#hdr-keys", Static).update("\n".join(rendered_keys))
 
         logo_widget = self.query_one("#hdr-logo", Static)
-        if width >= 112:
+        if width >= 122:
             logo_widget.display = True
             logo_txt = Text()
             for idx, ln in enumerate(ASCII_LOGO):

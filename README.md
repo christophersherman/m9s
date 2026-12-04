@@ -4,13 +4,9 @@
 
 `m9s` reuses your existing `himalaya` accounts and authentication without touching credentials. It starts **read-only by default** — opening a message never marks it seen, and nothing is flagged, moved, or deleted unless you explicitly unlock write triage with `:rw` or `--rw`.
 
-```text
-           ___
- _ __ ___ / _ \ ___
-| '_ ` _ \ (_) / __|
-| | | | | \__, \__ \
-|_| |_| |_| /_/|___/
-```
+![m9s demo — k9s inbox HUD, split Rich HTML preview, OTP code panel, Describe SPF/DKIM/DMARC inspector, threading, live filter, Vim Visual Line triage, Pulse telemetry dashboard, and skins](docs/demo.gif)
+
+*Recorded with synthetic demo data: inbox HUD → right-split Rich HTML preview (tables, CTA buttons, OTP code box) → full Reader & `d` Describe → `t` threading & `/` live filter → `V` Vim Visual Line triage with `:rw` → `:pulse` telemetry → `:skin dracula` & `tokyo-night`.*
 
 ## Features
 

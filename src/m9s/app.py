@@ -152,7 +152,7 @@ class M9sApp(App):
         background: $background;
     }
     #hdr-info {
-        width: 46;
+        width: 42;
         height: auto;
     }
     #hdr-keys {
@@ -523,7 +523,7 @@ class M9sApp(App):
 
         self.status: str = "starting…"
         self._fetch_gen: int = 0
-        self._table_col_signature: tuple[str, str, bool] | None = None
+        self._table_col_signature: tuple[str, str, bool, bool] | None = None
         self._pv_timer: Timer | None = None
         self._pv_gen: int = 0
         self._pv_last_key: tuple[str, str, str] | None = None
@@ -864,20 +864,31 @@ class M9sApp(App):
             return " ▼" if self.sort_desc else " ▲"
         return ""
 
+    def _is_compact_table(self) -> bool:
+        return self.preview_mode == "right" and self.size.width < 155
+
     def _setup_table_columns(self, force: bool = False) -> None:
         role_col = "TO" if self._is_sent_mailbox() else "FROM"
-        sig = (role_col, self.sort_key, self.sort_desc)
+        compact = self._is_compact_table()
+        sig = (role_col, self.sort_key, self.sort_desc, compact)
         if not force and sig == self._table_col_signature:
             return
         self._table_col_signature = sig
         t = self.query_one("#tbl", VimTable)
         t.clear(columns=True)
-        t.add_column("ST", key="st", width=4)
-        t.add_column(f"ACCT{self._sort_arrow('account')}", key="acct", width=11)
-        t.add_column(f"{role_col}{self._sort_arrow('from')}", key="who", width=26)
-        t.add_column(f"SIZE{self._sort_arrow('size')}", key="sz", width=6)
-        t.add_column(f"AGE{self._sort_arrow('date')}", key="age", width=6)
-        t.add_column(f"SUBJECT{self._sort_arrow('subject')}", key="subj")
+        if compact:
+            t.add_column("ST", key="st", width=3)
+            t.add_column(f"ACCT{self._sort_arrow('account')}", key="acct", width=10)
+            t.add_column(f"{role_col}{self._sort_arrow('from')}", key="who", width=16)
+            t.add_column(f"AGE{self._sort_arrow('date')}", key="age", width=5)
+            t.add_column(f"SUBJECT{self._sort_arrow('subject')}", key="subj")
+        else:
+            t.add_column("ST", key="st", width=4)
+            t.add_column(f"ACCT{self._sort_arrow('account')}", key="acct", width=11)
+            t.add_column(f"{role_col}{self._sort_arrow('from')}", key="who", width=26)
+            t.add_column(f"SIZE{self._sort_arrow('size')}", key="sz", width=6)
+            t.add_column(f"AGE{self._sort_arrow('date')}", key="age", width=6)
+            t.add_column(f"SUBJECT{self._sort_arrow('subject')}", key="subj")
 
     def _envelope_sort_tuple(self, e: Envelope) -> Any:
         who_str = (e.primary_to.display if self._is_sent_mailbox() else e.primary_from.display).lower()
@@ -1148,6 +1159,8 @@ class M9sApp(App):
         t.clear()
 
         is_sent = self._is_sent_mailbox()
+        compact = self._is_compact_table()
+        who_w = 16 if compact else 26
         for idx, item in enumerate(self.shown_items):
             in_vis = vis_range is not None and vis_range[0] <= idx <= vis_range[1]
             st, subj_txt = self._make_row_cells(item, in_vis)
@@ -1166,15 +1179,25 @@ class M9sApp(App):
                 bold = "bold" if env.is_unread else ""
                 sz = format_size(env.size)
 
-            t.add_row(
-                st,
-                Text(account_label(env.account), style=self._account_color(env.account)),
-                Text((who_label or "-")[:26], style=bold),
-                Text(sz, style="dim"),
-                Text(format_age(env.date), style="dim"),
-                subj_txt,
-                key=str(idx),
-            )
+            if compact:
+                t.add_row(
+                    st,
+                    Text(account_label(env.account), style=self._account_color(env.account)),
+                    Text((who_label or "-")[:who_w], style=bold),
+                    Text(format_age(env.date), style="dim"),
+                    subj_txt,
+                    key=str(idx),
+                )
+            else:
+                t.add_row(
+                    st,
+                    Text(account_label(env.account), style=self._account_color(env.account)),
+                    Text((who_label or "-")[:who_w], style=bold),
+                    Text(sz, style="dim"),
+                    Text(format_age(env.date), style="dim"),
+                    subj_txt,
+                    key=str(idx),
+                )
 
         if self.shown_items:
             t.move_cursor(row=clamped_cursor)
@@ -1615,7 +1638,7 @@ class M9sApp(App):
         ws = self.query_one("#workspace", Container)
         ws.remove_class("layout-off", "layout-bottom", "layout-right")
         ws.add_class(f"layout-{mode}")
-        self._redraw_chrome()
+        self.redraw()
         if mode != "off":
             self._pv_last_key = None
             self._schedule_preview(self._current_envelope())
